@@ -68,8 +68,6 @@ class CaptureConfig:
     max_events: int
     duration_sec: float
     target_fps: float
-    expected_width: int
-    expected_height: int
     serving_topic: str
     color_topic: str
     yolo_model_path: str
@@ -106,9 +104,8 @@ class CaptureSession:
         self.frame_count = 0
         self.finished_capture = False
         self.finalized = False
-        self.recorded_width = config.expected_width
-        self.recorded_height = config.expected_height
-        self.frame_size_source = "expected"
+        self.recorded_width = 0
+        self.recorded_height = 0
         self.dataset_timestamp = dataset_timestamp_for_path(event.timestamp)
         self.frame_timestamp = frame_timestamp_for_path(event.timestamp)
         self.dataset_id = build_dataset_id(config, self.dataset_timestamp)
@@ -151,7 +148,6 @@ class CaptureSession:
         if self.frame_count == 0:
             self.recorded_width = width
             self.recorded_height = height
-            self.frame_size_source = "observed"
 
 
 class GuiServingDatasetCapture(Node):
@@ -165,7 +161,6 @@ class GuiServingDatasetCapture(Node):
         self.finalizer_threads: list[threading.Thread] = []
         self.last_event_timestamp: str | None = None
         self.last_error: str | None = None
-        self.warned_frame_size_mismatch = False
         self.started_event_count = 0
         self.completed_event_count = 0
         self.stop_requested = False
@@ -247,17 +242,6 @@ class GuiServingDatasetCapture(Node):
             return
 
         height, width = frame.shape[:2]
-        if width != self.config.expected_width or height != self.config.expected_height:
-            self.last_error = (
-                f"unexpected color frame size {width}x{height}; "
-                f"expected {self.config.expected_width}x{self.config.expected_height}; "
-                "recording actual frame size"
-            )
-            if not self.warned_frame_size_mismatch:
-                self.get_logger().warning(self.last_error)
-                self.status(self.last_error)
-                self.warned_frame_size_mismatch = True
-
         finished_sessions = []
         for session in sessions:
             if session.due_for_frame(now_monotonic):
@@ -489,9 +473,6 @@ def write_metadata(session: CaptureSession) -> None:
             "color_topic": session.config.color_topic,
             "width": session.recorded_width,
             "height": session.recorded_height,
-            "expected_width": session.config.expected_width,
-            "expected_height": session.config.expected_height,
-            "frame_size_source": session.frame_size_source,
             "frames_dir": "frames",
             "labels_dir": "labels",
             "frame_manifest": "frame_manifest.jsonl",
@@ -662,8 +643,6 @@ class CaptureGui:
             "output_root": tk.StringVar(value=args.output_root),
             "duration_sec": tk.DoubleVar(value=args.duration_sec),
             "target_fps": tk.DoubleVar(value=args.target_fps),
-            "expected_width": tk.IntVar(value=args.expected_width),
-            "expected_height": tk.IntVar(value=args.expected_height),
             "serving_topic": tk.StringVar(value=args.serving_topic),
             "color_topic": tk.StringVar(value=args.color_topic),
             "yolo_model_path": tk.StringVar(value=args.yolo_model_path),
@@ -691,12 +670,10 @@ class CaptureGui:
 
         capture = ttk.LabelFrame(outer, text="Capture", padding=12)
         capture.grid(row=1, column=0, sticky="ew", pady=(12, 0))
-        for column in range(4):
+        for column in range(2):
             capture.columnconfigure(column, weight=1)
         self.add_entry(capture, "Duration sec", "duration_sec", 0, 0)
         self.add_entry(capture, "FPS", "target_fps", 0, 1)
-        self.add_entry(capture, "Expected width", "expected_width", 0, 2)
-        self.add_entry(capture, "Expected height", "expected_height", 0, 3)
 
         topics = ttk.LabelFrame(outer, text="ROS topics", padding=12)
         topics.grid(row=2, column=0, sticky="ew", pady=(12, 0))
@@ -806,8 +783,6 @@ class CaptureGui:
             max_events=max_events,
             duration_sec=duration_sec,
             target_fps=target_fps,
-            expected_width=int(self.vars["expected_width"].get()),
-            expected_height=int(self.vars["expected_height"].get()),
             serving_topic=str(self.vars["serving_topic"].get()),
             color_topic=str(self.vars["color_topic"].get()),
             yolo_model_path=str(self.vars["yolo_model_path"].get()),
@@ -905,8 +880,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-root", default=DEFAULT_OUTPUT_ROOT)
     parser.add_argument("--duration-sec", type=float, default=30.0)
     parser.add_argument("--target-fps", type=float, default=10.0)
-    parser.add_argument("--expected-width", type=int, default=848)
-    parser.add_argument("--expected-height", type=int, default=480)
     parser.add_argument("--yolo-model-path", default=DEFAULT_YOLO_MODEL_PATH)
     parser.add_argument("--conf-threshold", type=float, default=0.25)
     parser.add_argument("--target-label", default="cup")
@@ -927,8 +900,6 @@ def config_from_args(args: argparse.Namespace) -> CaptureConfig:
         max_events=args.max_events,
         duration_sec=args.duration_sec,
         target_fps=args.target_fps,
-        expected_width=args.expected_width,
-        expected_height=args.expected_height,
         serving_topic=args.serving_topic,
         color_topic=args.color_topic,
         yolo_model_path=args.yolo_model_path,

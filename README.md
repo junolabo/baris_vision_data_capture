@@ -32,6 +32,9 @@ The tool does not generate duplicate review artifacts such as `yolo_results.json
 `color.mp4`, or `color_yolo_bbox.mp4`. YOLO is used only to produce LabelMe JSON
 files under `labels/`.
 
+Frames are saved at the source image resolution. The observed width and height are
+recorded in `metadata.json` and each LabelMe JSON file.
+
 Example:
 
 ```text
