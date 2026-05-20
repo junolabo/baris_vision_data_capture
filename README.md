@@ -20,9 +20,9 @@ Naming:
 
 ```text
 <site_code>_<timestamp>_<camera_kind>_<type>/
-  frames/
+  images/
     <site_code>_<timestamp+timezone>_<camera_kind>_<type>_frame_00000000.png
-  labels/
+  bbox/
     <site_code>_<timestamp>_<camera_kind>_<type>_frame_00000000.json
   metadata.json
   frame_manifest.jsonl
@@ -30,7 +30,7 @@ Naming:
 
 The tool does not generate duplicate review artifacts such as `yolo_results.jsonl`,
 `color.mp4`, or `color_yolo_bbox.mp4`. YOLO is used only to produce LabelMe JSON
-files under `labels/`.
+files under `bbox/`.
 
 Frames are saved at the source image resolution. The observed width and height are
 recorded in `metadata.json` and each LabelMe JSON file.
@@ -39,8 +39,8 @@ Example:
 
 ```text
 BBXYZ_20260519T131820_topview1_serving/
-  frames/BBXYZ_20260519T131820+0900_topview1_serving_frame_00000000.png
-  labels/BBXYZ_20260519T131820_topview1_serving_frame_00000000.json
+  images/BBXYZ_20260519T131820+0900_topview1_serving_frame_00000000.png
+  bbox/BBXYZ_20260519T131820_topview1_serving_frame_00000000.json
 ```
 
 CLI mode is also available:

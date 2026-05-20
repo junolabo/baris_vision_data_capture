@@ -112,13 +112,13 @@ class CaptureSession:
         self.frame_prefix = build_file_prefix(config, self.frame_timestamp)
         self.label_prefix = build_file_prefix(config, self.dataset_timestamp)
         self.event_dir = unique_event_dir(config.output_root, self.dataset_id)
-        self.frames_dir = self.event_dir / "frames"
-        self.labels_dir = self.event_dir / "labels"
+        self.images_dir = self.event_dir / "images"
+        self.bbox_dir = self.event_dir / "bbox"
         self.manifest_path = self.event_dir / "frame_manifest.jsonl"
         self.metadata_path = self.event_dir / "metadata.json"
         self.event_dir.mkdir(parents=True, exist_ok=False)
-        self.frames_dir.mkdir()
-        self.labels_dir.mkdir()
+        self.images_dir.mkdir()
+        self.bbox_dir.mkdir()
         write_metadata(self)
 
     def due_for_frame(self, now_monotonic: float) -> bool:
@@ -139,10 +139,10 @@ class CaptureSession:
 
     def frame_path(self, frame_index: int | None = None) -> Path:
         index = self.frame_count if frame_index is None else frame_index
-        return self.frames_dir / self.frame_name(index)
+        return self.images_dir / self.frame_name(index)
 
     def label_path(self, frame_index: int) -> Path:
-        return self.labels_dir / self.label_name(frame_index)
+        return self.bbox_dir / self.label_name(frame_index)
 
     def observe_frame_size(self, width: int, height: int) -> None:
         if self.frame_count == 0:
@@ -322,7 +322,7 @@ class GuiServingDatasetCapture(Node):
     def _run_yolo_batch(self, session: CaptureSession) -> dict[int, list[Detection]]:
         from ultralytics import YOLO
 
-        self.status(f"Running YOLO labels: {session.event_dir.name}")
+        self.status(f"Running YOLO bbox: {session.event_dir.name}")
         model = YOLO(session.config.yolo_model_path, task="detect")
         detections_by_frame: dict[int, list[Detection]] = {}
         for frame_index in range(session.frame_count):
@@ -473,8 +473,8 @@ def write_metadata(session: CaptureSession) -> None:
             "color_topic": session.config.color_topic,
             "width": session.recorded_width,
             "height": session.recorded_height,
-            "frames_dir": "frames",
-            "labels_dir": "labels",
+            "images_dir": "images",
+            "bbox_dir": "bbox",
             "frame_manifest": "frame_manifest.jsonl",
         },
         "annotation": {
@@ -596,7 +596,7 @@ def write_annotation_files(
     for frame_index in range(session.frame_count):
         detections = detections_by_frame.get(frame_index, [])
         labelme_payload = build_labelme_payload(
-            image_path=f"../frames/{session.frame_name(frame_index)}",
+            image_path=f"../images/{session.frame_name(frame_index)}",
             width=session.recorded_width,
             height=session.recorded_height,
             detections=detections,
