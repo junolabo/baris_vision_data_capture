@@ -111,7 +111,7 @@ class CaptureSession:
         self.frame_timestamp = frame_timestamp_for_path(event.timestamp)
         self.dataset_id = build_dataset_id(config, self.dataset_timestamp)
         self.frame_prefix = build_file_prefix(config, self.frame_timestamp)
-        self.label_prefix = build_file_prefix(config, self.dataset_timestamp)
+        self.label_prefix = build_file_prefix(config, self.frame_timestamp)
         self.event_dir = unique_event_dir(config.output_root, self.dataset_id)
         self.images_dir = self.event_dir / "images"
         self.bbox_dir = self.event_dir / "bbox"
@@ -477,7 +477,7 @@ def write_metadata(session: CaptureSession) -> None:
                 "<type>_frame_00000000.png"
             ),
             "label_file": (
-                "<site_code>_<timestamp_seconds>_<camera_kind>_"
+                "<site_code>_<timestamp_seconds_with_timezone>_<camera_kind>_"
                 "<type>_frame_00000000.json"
             ),
             "site_code": session.config.site_code,
