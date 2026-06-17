@@ -48,3 +48,9 @@ CLI mode is also available:
 ```bash
 ./run_dataset_capture_gui.sh --no-gui --site-code BBXYZ --camera-kind topview1 --dataset-type serving --max-events 3
 ```
+
+Immediate one-shot capture without waiting for a serving event:
+
+```bash
+./run_dataset_capture_gui.sh --no-gui --capture-now --site-code BBXYZ --camera-kind gripperview --dataset-type manual
+```

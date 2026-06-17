@@ -74,6 +74,7 @@ class CaptureConfig:
     conf_threshold: float
     target_label: str
     skip_yolo: bool
+    capture_now: bool
 
     @property
     def max_frames(self) -> int:
@@ -164,14 +165,16 @@ class GuiServingDatasetCapture(Node):
         self.started_event_count = 0
         self.completed_event_count = 0
         self.stop_requested = False
+        self.target_event_count = 1 if config.capture_now else config.max_events
 
         qos_profile = QoSProfile(depth=10)
-        self.create_subscription(
-            String,
-            config.serving_topic,
-            self.serving_decision_callback,
-            qos_profile,
-        )
+        if not config.capture_now:
+            self.create_subscription(
+                String,
+                config.serving_topic,
+                self.serving_decision_callback,
+                qos_profile,
+            )
         self.create_subscription(
             Image,
             config.color_topic,
@@ -182,16 +185,18 @@ class GuiServingDatasetCapture(Node):
 
         self.report(
             "Capture ready: "
-            f"output_root={config.output_root}, events={config.max_events}, "
+            f"output_root={config.output_root}, events={self.target_event_count}, "
             f"fps={config.target_fps}, duration={config.duration_sec}s"
         )
+        if config.capture_now:
+            self.start_immediate_capture()
 
     def report(self, message: str) -> None:
         self.get_logger().info(message)
         self.status(message)
 
     def serving_decision_callback(self, msg: String) -> None:
-        if self.stop_requested or self.started_event_count >= self.config.max_events:
+        if self.stop_requested or self.started_event_count >= self.target_event_count:
             return
 
         try:
@@ -205,6 +210,23 @@ class GuiServingDatasetCapture(Node):
         if event is None or event.timestamp == self.last_event_timestamp:
             return
 
+        self.start_capture_session(event)
+
+    def start_immediate_capture(self) -> None:
+        timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        event = ServingEvent(
+            timestamp=timestamp,
+            serving_decision=1,
+            order_num=None,
+            order_count=None,
+        )
+        self.report("Starting immediate capture without serving event")
+        if not self.start_capture_session(event):
+            self.stop_requested = True
+            if rclpy.ok():
+                rclpy.shutdown()
+
+    def start_capture_session(self, event: ServingEvent) -> bool:
         try:
             session = CaptureSession(
                 event=event,
@@ -215,16 +237,17 @@ class GuiServingDatasetCapture(Node):
             self.last_error = f"failed to create capture session: {error}"
             self.get_logger().error(self.last_error)
             self.status(self.last_error)
-            return
+            return False
 
         with self.lock:
             self.last_event_timestamp = event.timestamp
             self.started_event_count += 1
             self.active_sessions.append(session)
         self.report(
-            f"Started event {self.started_event_count}/{self.config.max_events}: "
+            f"Started event {self.started_event_count}/{self.target_event_count}: "
             f"{session.event_dir}"
         )
+        return True
 
     def color_callback(self, msg: Image) -> None:
         now_monotonic = time.monotonic()
@@ -341,8 +364,8 @@ class GuiServingDatasetCapture(Node):
     def shutdown_if_done(self) -> None:
         with self.lock:
             done = (
-                self.started_event_count >= self.config.max_events
-                and self.completed_event_count >= self.config.max_events
+                self.started_event_count >= self.target_event_count
+                and self.completed_event_count >= self.target_event_count
                 and not self.active_sessions
             )
         if done and not self.stop_requested:
@@ -460,7 +483,8 @@ def write_metadata(session: CaptureSession) -> None:
             "frame_timestamp": session.frame_timestamp,
         },
         "trigger": {
-            "topic": session.config.serving_topic,
+            "mode": "immediate" if session.config.capture_now else "serving_event",
+            "topic": None if session.config.capture_now else session.config.serving_topic,
             "timestamp": session.event.timestamp,
             "serving_decision": session.event.serving_decision,
             "order_num": session.event.order_num,
@@ -649,6 +673,7 @@ class CaptureGui:
             "conf_threshold": tk.DoubleVar(value=args.conf_threshold),
             "target_label": tk.StringVar(value=args.target_label),
             "skip_yolo": tk.BooleanVar(value=args.skip_yolo),
+            "capture_now": tk.BooleanVar(value=args.capture_now),
         }
 
         self.build()
@@ -674,6 +699,11 @@ class CaptureGui:
             capture.columnconfigure(column, weight=1)
         self.add_entry(capture, "Duration sec", "duration_sec", 0, 0)
         self.add_entry(capture, "FPS", "target_fps", 0, 1)
+        ttk.Checkbutton(
+            capture,
+            text="Capture immediately without serving event",
+            variable=self.vars["capture_now"],
+        ).grid(row=1, column=0, columnspan=2, sticky="w", padx=4, pady=(8, 0))
 
         topics = ttk.LabelFrame(outer, text="ROS topics", padding=12)
         topics.grid(row=2, column=0, sticky="ew", pady=(12, 0))
@@ -789,6 +819,7 @@ class CaptureGui:
             conf_threshold=float(self.vars["conf_threshold"].get()),
             target_label=str(self.vars["target_label"].get()),
             skip_yolo=bool(self.vars["skip_yolo"].get()),
+            capture_now=bool(self.vars["capture_now"].get()),
         )
         return config
 
@@ -871,6 +902,11 @@ def parse_args() -> argparse.Namespace:
         description="GUI serving-event dataset capture with BBXYZ-style naming."
     )
     parser.add_argument("--no-gui", action="store_true", help="Run directly from CLI.")
+    parser.add_argument(
+        "--capture-now",
+        action="store_true",
+        help="Start one capture immediately instead of waiting for a serving event.",
+    )
     parser.add_argument("--site-code", default="BBXYZ")
     parser.add_argument("--camera-kind", default="topview1")
     parser.add_argument("--dataset-type", default="serving")
@@ -906,6 +942,7 @@ def config_from_args(args: argparse.Namespace) -> CaptureConfig:
         conf_threshold=args.conf_threshold,
         target_label=args.target_label,
         skip_yolo=args.skip_yolo,
+        capture_now=args.capture_now,
     )
 
 
