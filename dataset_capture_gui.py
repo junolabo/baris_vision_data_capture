@@ -547,7 +547,7 @@ def build_labelme_payload(
         x1, y1, x2, y2 = detection.bbox_xyxy
         shapes.append(
             {
-                "label": detection.class_name,
+                "label": capitalize_label_initial(detection.class_name),
                 "points": [[x1, y1], [x2, y2]],
                 "group_id": None,
                 "description": f"conf={detection.confidence:.4f}",
@@ -564,6 +564,12 @@ def build_labelme_payload(
         "imageHeight": height,
         "imageWidth": width,
     }
+
+
+def capitalize_label_initial(label: str) -> str:
+    if not label or not label[0].islower():
+        return label
+    return label[0].upper() + label[1:]
 
 
 def normalize_ultralytics_result(result: Any, target_label: str) -> list[Detection]:
